@@ -2,7 +2,7 @@ package com.donututils.module;
 
 import java.util.ArrayList;
 import java.util.List;
-import net.minecraft.client.MinecraftClient;
+import net.minecraft.client.Minecraft;
 
 public final class ModuleManager {
 	private static final List<Module> MODULES = new ArrayList<>();
@@ -18,7 +18,7 @@ public final class ModuleManager {
 		return MODULES;
 	}
 
-	public static void tick(MinecraftClient mc) {
+	public static void tick(Minecraft mc) {
 		for (Module m : MODULES) {
 			if (!m.isEnabled()) continue;
 			try {

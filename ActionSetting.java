@@ -1,11 +1,11 @@
 package com.donututils.setting;
 
 import java.util.function.Consumer;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.gui.screen.Screen;
-import net.minecraft.client.gui.widget.ButtonWidget;
-import net.minecraft.client.gui.widget.ClickableWidget;
-import net.minecraft.text.Text;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.components.AbstractWidget;
+import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.network.chat.Component;
 
 /** A button that runs something (e.g. opens a sub-screen). Not persisted. */
 public class ActionSetting extends Setting<Void> {
@@ -19,8 +19,8 @@ public class ActionSetting extends Setting<Void> {
 	}
 
 	@Override
-	public ClickableWidget createWidget(MinecraftClient mc, Screen parent, int x, int y, int w) {
-		return ButtonWidget.builder(Text.literal(buttonLabel), b -> action.accept(parent))
-				.dimensions(x, y, w, 20).build();
+	public AbstractWidget createWidget(Minecraft mc, Screen parent, int x, int y, int w) {
+		return Button.builder(Component.literal(buttonLabel), b -> action.accept(parent))
+				.bounds(x, y, w, 20).build();
 	}
 }

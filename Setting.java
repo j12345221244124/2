@@ -1,9 +1,9 @@
 package com.donututils.setting;
 
 import com.google.gson.JsonElement;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.gui.screen.Screen;
-import net.minecraft.client.gui.widget.ClickableWidget;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.components.AbstractWidget;
+import net.minecraft.client.gui.screens.Screen;
 
 public abstract class Setting<T> {
 	public final String name;
@@ -23,7 +23,7 @@ public abstract class Setting<T> {
 	}
 
 	/** Builds the widget shown in the module's settings screen. */
-	public abstract ClickableWidget createWidget(MinecraftClient mc, Screen parent, int x, int y, int w);
+	public abstract AbstractWidget createWidget(Minecraft mc, Screen parent, int x, int y, int w);
 
 	/** Null means "don't persist". */
 	public JsonElement toJson() {

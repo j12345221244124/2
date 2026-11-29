@@ -1,24 +1,25 @@
 package com.donututils.gui;
 
+import com.donututils.DonutUtilsClient;
 import com.donututils.module.Module;
 import com.donututils.module.ModuleManager;
-import net.minecraft.client.gui.DrawContext;
-import net.minecraft.client.gui.screen.Screen;
-import net.minecraft.client.gui.tooltip.Tooltip;
-import net.minecraft.client.gui.widget.ButtonWidget;
-import net.minecraft.text.Text;
-import org.lwjgl.glfw.GLFW;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.components.Tooltip;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.input.KeyEvent;
+import net.minecraft.network.chat.Component;
 
 /** The menu opened with Right Shift. One row per module: toggle button + settings button. */
 public class ModuleMenuScreen extends Screen {
 	private static final int ROW_W = 220;
 
 	public ModuleMenuScreen() {
-		super(Text.literal("DonutUtils"));
+		super(Component.literal("DonutUtils"));
 	}
 
-	private static Text label(Module m) {
-		return Text.literal(m.name + ": " + (m.isEnabled() ? "§aON" : "§cOFF"));
+	private static Component label(Module m) {
+		return Component.literal(m.name + ": " + (m.isEnabled() ? "§aON" : "§cOFF"));
 	}
 
 	@Override
@@ -26,43 +27,40 @@ public class ModuleMenuScreen extends Screen {
 		int x = (width - ROW_W) / 2;
 		int y = 60;
 		for (Module m : ModuleManager.all()) {
-			addDrawableChild(ButtonWidget.builder(label(m), b -> {
+			addRenderableWidget(Button.builder(label(m), b -> {
 				m.toggle();
 				b.setMessage(label(m));
-			}).dimensions(x, y, ROW_W - 24, 20).tooltip(Tooltip.of(Text.literal(m.description))).build());
-			addDrawableChild(ButtonWidget.builder(Text.literal("..."),
-					b -> client.setScreen(new ModuleSettingsScreen(this, m)))
-					.dimensions(x + ROW_W - 20, y, 20, 20).tooltip(Tooltip.of(Text.literal("Settings"))).build());
+			}).bounds(x, y, ROW_W - 24, 20).tooltip(Tooltip.create(Component.literal(m.description))).build());
+			addRenderableWidget(Button.builder(Component.literal("..."),
+					b -> minecraft.gui.setScreen(new ModuleSettingsScreen(this, m)))
+					.bounds(x + ROW_W - 20, y, 20, 20).tooltip(Tooltip.create(Component.literal("Settings"))).build());
 			y += 24;
 		}
 	}
 
 	@Override
-	public void renderBackground(DrawContext ctx, int mouseX, int mouseY, float delta) {
-		super.renderBackground(ctx, mouseX, mouseY, delta);
-		int x = (width - ROW_W) / 2 - 10;
-		ctx.fill(x, 30, x + ROW_W + 20, 60 + ModuleManager.all().size() * 24 + 24, 0xCC101010);
+	public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {
+		super.extractRenderState(graphics, mouseX, mouseY, delta);
+		center(graphics, "DonutUtils", 40, 0xFFFFFFFF);
+		center(graphics, "Click to toggle  |  ... = settings  |  Right Shift = close",
+				62 + ModuleManager.all().size() * 24, 0xFFAAAAAA);
+	}
+
+	private void center(GuiGraphicsExtractor graphics, String text, int y, int color) {
+		graphics.text(font, text, width / 2 - font.width(text) / 2, y, color, true);
 	}
 
 	@Override
-	public void render(DrawContext ctx, int mouseX, int mouseY, float delta) {
-		super.render(ctx, mouseX, mouseY, delta);
-		ctx.drawCenteredTextWithShadow(textRenderer, Text.literal("DonutUtils"), width / 2, 40, 0xFFFFFF);
-		ctx.drawCenteredTextWithShadow(textRenderer, Text.literal("Click to toggle  |  ... = settings  |  Right Shift = close"),
-				width / 2, 62 + ModuleManager.all().size() * 24, 0xAAAAAA);
-	}
-
-	@Override
-	public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
-		if (keyCode == GLFW.GLFW_KEY_RIGHT_SHIFT) {
-			close();
+	public boolean keyPressed(KeyEvent event) {
+		if (DonutUtilsClient.menuKey.matches(event)) {
+			onClose();
 			return true;
 		}
-		return super.keyPressed(keyCode, scanCode, modifiers);
+		return super.keyPressed(event);
 	}
 
 	@Override
-	public boolean shouldPause() {
+	public boolean isPauseScreen() {
 		return false;
 	}
 }

@@ -4,11 +4,11 @@ import com.donututils.Config;
 import com.donututils.util.PriceParser;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonPrimitive;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.gui.screen.Screen;
-import net.minecraft.client.gui.widget.ClickableWidget;
-import net.minecraft.client.gui.widget.TextFieldWidget;
-import net.minecraft.text.Text;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.components.AbstractWidget;
+import net.minecraft.client.gui.components.EditBox;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.network.chat.Component;
 
 /** A number typed into a text field. Accepts "1500", "$2.5k", "3m". */
 public class NumSetting extends Setting<Double> {
@@ -24,10 +24,10 @@ public class NumSetting extends Setting<Double> {
 	}
 
 	@Override
-	public ClickableWidget createWidget(MinecraftClient mc, Screen parent, int x, int y, int w) {
-		TextFieldWidget field = new TextFieldWidget(mc.textRenderer, x, y, w, 20, Text.literal(name));
-		field.setText(PriceParser.format(value));
-		field.setChangedListener(s -> {
+	public AbstractWidget createWidget(Minecraft mc, Screen parent, int x, int y, int w) {
+		EditBox field = new EditBox(mc.font, x, y, w, 20, Component.literal(name));
+		field.setValue(PriceParser.format(value));
+		field.setResponder(s -> {
 			Double d = PriceParser.parseInput(s);
 			if (d != null && d >= min) {
 				value = d;

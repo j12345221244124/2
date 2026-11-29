@@ -6,7 +6,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import java.util.ArrayList;
 import java.util.List;
-import net.minecraft.client.MinecraftClient;
+import net.minecraft.client.Minecraft;
 
 public abstract class Module {
 	public final String name;
@@ -39,7 +39,7 @@ public abstract class Module {
 
 	public void onDisable() {}
 
-	public void onTick(MinecraftClient mc) {}
+	public void onTick(Minecraft mc) {}
 
 	/** Hook for modules that persist more than their settings. */
 	protected void writeExtra(JsonObject o) {}

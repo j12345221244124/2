@@ -3,11 +3,11 @@ package com.donututils.setting;
 import com.donututils.Config;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonPrimitive;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.gui.screen.Screen;
-import net.minecraft.client.gui.widget.ClickableWidget;
-import net.minecraft.client.gui.widget.TextFieldWidget;
-import net.minecraft.text.Text;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.components.AbstractWidget;
+import net.minecraft.client.gui.components.EditBox;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.network.chat.Component;
 
 public class TextSetting extends Setting<String> {
 	public TextSetting(String name, String def) {
@@ -15,11 +15,11 @@ public class TextSetting extends Setting<String> {
 	}
 
 	@Override
-	public ClickableWidget createWidget(MinecraftClient mc, Screen parent, int x, int y, int w) {
-		TextFieldWidget field = new TextFieldWidget(mc.textRenderer, x, y, w, 20, Text.literal(name));
+	public AbstractWidget createWidget(Minecraft mc, Screen parent, int x, int y, int w) {
+		EditBox field = new EditBox(mc.font, x, y, w, 20, Component.literal(name));
 		field.setMaxLength(64);
-		field.setText(value);
-		field.setChangedListener(s -> {
+		field.setValue(value);
+		field.setResponder(s -> {
 			value = s;
 			Config.save();
 		});

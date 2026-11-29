@@ -24,7 +24,7 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.inventory.ChestMenu;
-import net.minecraft.world.inventory.ClickType;
+import net.minecraft.world.inventory.ContainerInput;
 import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
@@ -119,7 +119,7 @@ public class AutoSellModule extends Module {
 					if (min == null || countInInventory(mc, st.getItem()) == 0) continue;
 					OptionalDouble price = PriceParser.findPrice(textLines(st));
 					if (price.isEmpty() || price.getAsDouble() < min) continue;
-					click(mc, gm.containerId, i, ClickType.PICKUP);
+					click(mc, gm.containerId, i, ContainerInput.PICKUP);
 					fillItem = st.getItem();
 					depositClicks = 0;
 					state = State.FILL;
@@ -130,7 +130,7 @@ public class AutoSellModule extends Module {
 				if (pagesSeen < maxPages.asInt() - 1) {
 					int next = findButton(gm, size, nextText.get());
 					if (next >= 0) {
-						click(mc, gm.containerId, next, ClickType.PICKUP);
+						click(mc, gm.containerId, next, ContainerInput.PICKUP);
 						pagesSeen++;
 						clickCooldown = delay * 2;
 						return;
@@ -143,7 +143,7 @@ public class AutoSellModule extends Module {
 				if (depositClicks < 60) {
 					for (Slot slot : gm.slots) {
 						if (slot.container instanceof Inventory && slot.hasItem() && slot.getItem().is(fillItem)) {
-							click(mc, gm.containerId, slot.index, ClickType.QUICK_MOVE);
+							click(mc, gm.containerId, slot.index, ContainerInput.QUICK_MOVE);
 							depositClicks++;
 							clickCooldown = delay;
 							return;
@@ -156,7 +156,7 @@ public class AutoSellModule extends Module {
 			case CONFIRM -> {
 				if (clickCooldown > 0) return;
 				int btn = findButton(gm, size, confirmText.get());
-				if (btn >= 0) click(mc, gm.containerId, btn, ClickType.PICKUP);
+				if (btn >= 0) click(mc, gm.containerId, btn, ContainerInput.PICKUP);
 				state = State.FINISH;
 				clickCooldown = delay * 3;
 			}
@@ -194,7 +194,7 @@ public class AutoSellModule extends Module {
 		idleCooldown = Math.max(20, cycleDelay.asInt());
 	}
 
-	private void click(Minecraft mc, int containerId, int slot, ClickType type) {
+	private void click(Minecraft mc, int containerId, int slot, ContainerInput type) {
 		mc.gameMode.handleInventoryMouseClick(containerId, slot, 0, type, mc.player);
 	}
 

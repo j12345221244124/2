@@ -14,10 +14,29 @@ dependencies {
 	implementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_version}"
 }
 
+// This repo keeps every file in the main folder (no src/ folders),
+// so tell Gradle to read the code and fabric.mod.json from there.
+sourceSets {
+	main {
+		java {
+			srcDir '.'
+			include '*.java'
+		}
+		resources {
+			srcDir '.'
+			include 'fabric.mod.json'
+		}
+	}
+}
+
 processResources {
 	inputs.property "version", project.version
 	filesMatching("fabric.mod.json") {
 		expand "version": project.version
+	}
+	// en_us.json has to end up in assets/donututils/lang inside the jar
+	from('en_us.json') {
+		into 'assets/donututils/lang'
 	}
 }
 

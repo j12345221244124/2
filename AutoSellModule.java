@@ -195,7 +195,7 @@ public class AutoSellModule extends Module {
 	}
 
 	private void click(Minecraft mc, int containerId, int slot, ContainerInput type) {
-		mc.gameMode.handleInventoryMouseClick(containerId, slot, 0, type, mc.player);
+		mc.gameMode.handleContainerInput(containerId, slot, 0, type, mc.player);
 	}
 
 	private int findButton(ChestMenu gm, int size, String text) {
@@ -243,20 +243,20 @@ public class AutoSellModule extends Module {
 	}
 
 	private void dump(Minecraft mc, ChestMenu gm, String title) {
-		say(mc, "§e[AutoSell] Menu \"" + title + "\" (id " + gm.containerId + ")");
+		say(mc, "\u00a7e[AutoSell] Menu \"" + title + "\" (id " + gm.containerId + ")");
 		int size = gm.getRowCount() * 9;
 		for (int i = 0; i < size; i++) {
 			ItemStack st = gm.slots.get(i).getItem();
 			if (st.isEmpty()) continue;
 			String line = "[" + i + "] " + BuiltInRegistries.ITEM.getKey(st.getItem()).getPath() + " | "
 					+ String.join(" | ", textLines(st));
-			say(mc, "§7" + line);
+			say(mc, "\u00a77" + line);
 		}
 	}
 
 	private static void say(Minecraft mc, String msg) {
 		if (mc.player != null) mc.player.sendSystemMessage(Component.literal(msg));
-		System.out.println(msg.replaceAll("§.", ""));
+		System.out.println(msg.replaceAll("\u00a7.", ""));
 	}
 
 	@Override

@@ -24,6 +24,25 @@ public class NumSetting extends Setting<Double> {
 	}
 
 	@Override
+	public String display() {
+		return PriceParser.format(value);
+	}
+
+	@Override
+	public boolean editable() {
+		return true;
+	}
+
+	@Override
+	public boolean applyText(String s) {
+		Double d = PriceParser.parseInput(s);
+		if (d == null || d < min) return false;
+		value = d;
+		Config.save();
+		return true;
+	}
+
+	@Override
 	public AbstractWidget createWidget(Minecraft mc, Screen parent, int x, int y, int w) {
 		EditBox field = new EditBox(mc.font, x, y, w, 20, Component.literal(name));
 		field.setValue(PriceParser.format(value));

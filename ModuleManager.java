@@ -6,16 +6,31 @@ import net.minecraft.client.Minecraft;
 
 public final class ModuleManager {
 	private static final List<Module> MODULES = new ArrayList<>();
+	/** Only one module may drive the /orders menu at a time. */
+	private static Module lockOwner;
 
 	private ModuleManager() {}
 
 	public static void init() {
 		MODULES.add(new AutoSellModule());
+		MODULES.add(new OrderScannerModule());
 		// Add future modules here.
 	}
 
 	public static List<Module> all() {
 		return MODULES;
+	}
+
+	public static boolean acquire(Module m) {
+		if (lockOwner == null || lockOwner == m) {
+			lockOwner = m;
+			return true;
+		}
+		return false;
+	}
+
+	public static void release(Module m) {
+		if (lockOwner == m) lockOwner = null;
 	}
 
 	public static void tick(Minecraft mc) {

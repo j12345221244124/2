@@ -18,6 +18,19 @@ public class ActionSetting extends Setting<Void> {
 		this.action = action;
 	}
 
+	public String label() {
+		return buttonLabel;
+	}
+
+	public void run(Screen parent) {
+		action.accept(parent);
+	}
+
+	@Override
+	public String display() {
+		return buttonLabel;
+	}
+
 	@Override
 	public AbstractWidget createWidget(Minecraft mc, Screen parent, int x, int y, int w) {
 		return Button.builder(Component.literal(buttonLabel), b -> action.accept(parent))

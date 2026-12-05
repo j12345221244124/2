@@ -41,6 +41,11 @@ public abstract class Module {
 
 	public void onTick(Minecraft mc) {}
 
+	/** One line shown under the module name in the menu. Null = nothing. */
+	public String status() {
+		return null;
+	}
+
 	/** Hook for modules that persist more than their settings. */
 	protected void writeExtra(JsonObject o) {}
 

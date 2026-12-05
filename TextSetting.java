@@ -15,6 +15,23 @@ public class TextSetting extends Setting<String> {
 	}
 
 	@Override
+	public String display() {
+		return value;
+	}
+
+	@Override
+	public boolean editable() {
+		return true;
+	}
+
+	@Override
+	public boolean applyText(String s) {
+		value = s;
+		Config.save();
+		return true;
+	}
+
+	@Override
 	public AbstractWidget createWidget(Minecraft mc, Screen parent, int x, int y, int w) {
 		EditBox field = new EditBox(mc.font, x, y, w, 20, Component.literal(name));
 		field.setMaxLength(64);

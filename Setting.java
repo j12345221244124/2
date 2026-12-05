@@ -22,8 +22,23 @@ public abstract class Setting<T> {
 		this.value = value;
 	}
 
-	/** Builds the widget shown in the module's settings screen. */
+	/** Builds a vanilla widget for this setting (used by the old settings screen). */
 	public abstract AbstractWidget createWidget(Minecraft mc, Screen parent, int x, int y, int w);
+
+	/** Text shown in the menu for this setting's value. */
+	public String display() {
+		return String.valueOf(value);
+	}
+
+	/** True if clicking the value in the menu should open the text editor. */
+	public boolean editable() {
+		return false;
+	}
+
+	/** Applies text typed in the editor. Returns false if the text isn't valid. */
+	public boolean applyText(String s) {
+		return false;
+	}
 
 	/** Null means "don't persist". */
 	public JsonElement toJson() {

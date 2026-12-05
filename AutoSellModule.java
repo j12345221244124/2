@@ -6,20 +6,17 @@ import com.donututils.setting.ActionSetting;
 import com.donututils.setting.BoolSetting;
 import com.donututils.setting.NumSetting;
 import com.donututils.setting.TextSetting;
+import com.donututils.util.OrdersUtil;
 import com.donututils.util.PriceParser;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
-import java.util.ArrayList;
 import java.util.LinkedHashMap;
-import java.util.List;
 import java.util.Map;
 import java.util.OptionalDouble;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
-import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.inventory.AbstractContainerMenu;
@@ -28,13 +25,12 @@ import net.minecraft.world.inventory.ContainerInput;
 import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.component.ItemLore;
 
 /**
  * DonutSMP auto-sell: opens /orders, finds orders for the items you picked whose
  * per-item price is at or above your minimum, and fills them from your inventory.
  */
-public class AutoSellModule extends Module {
+public class AutoSellModule extends Module implements ItemSelection {
 	/** Selected items -> minimum price per item. */
 	public final Map<Identifier, Double> items = new LinkedHashMap<>();
 
@@ -71,6 +67,42 @@ public class AutoSellModule extends Module {
 		settings.add(debug);
 	}
 
+	// ---- ItemSelection (used by the item picker) ----
+
+	@Override
+	public Map<Identifier, Double> selectedItems() {
+		return items;
+	}
+
+	@Override
+	public double defaultPriceValue() {
+		return defaultPrice.get();
+	}
+
+	@Override
+	public void saveSelection() {
+		Config.save();
+	}
+
+	@Override
+	public String priceLabel() {
+		return "Min price (each)";
+	}
+
+	@Override
+	public String selectionTitle() {
+		return "Items to auto-sell";
+	}
+
+	@Override
+	public String status() {
+		if (active) return "Running: working on an order...";
+		if (items.isEmpty()) return "Pick the items you want to sell";
+		return items.size() + " item" + (items.size() == 1 ? "" : "s") + " selected, waiting for orders";
+	}
+
+	// ---- Logic ----
+
 	@Override
 	public void onDisable() {
 		abort(Minecraft.getInstance());
@@ -102,7 +134,7 @@ public class AutoSellModule extends Module {
 		String title = screen.getTitle().getString();
 		if (debug.get() && gm.containerId != lastDumpSync) {
 			lastDumpSync = gm.containerId;
-			dump(mc, gm, title);
+			OrdersUtil.dump(mc, gm, title);
 		}
 		int size = gm.getRowCount() * 9;
 		int delay = Math.max(1, clickDelay.asInt());
@@ -117,7 +149,7 @@ public class AutoSellModule extends Module {
 					if (st.isEmpty()) continue;
 					Double min = items.get(BuiltInRegistries.ITEM.getKey(st.getItem()));
 					if (min == null || countInInventory(mc, st.getItem()) == 0) continue;
-					OptionalDouble price = PriceParser.findPrice(textLines(st));
+					OptionalDouble price = PriceParser.findPrice(OrdersUtil.textLines(st));
 					if (price.isEmpty() || price.getAsDouble() < min) continue;
 					click(mc, gm.containerId, i, ContainerInput.PICKUP);
 					fillItem = st.getItem();
@@ -128,7 +160,7 @@ public class AutoSellModule extends Module {
 				}
 				// Nothing matching on this page: try the next one, otherwise finish.
 				if (pagesSeen < maxPages.asInt() - 1) {
-					int next = findButton(gm, size, nextText.get());
+					int next = OrdersUtil.findButton(gm, size, nextText.get());
 					if (next >= 0) {
 						click(mc, gm.containerId, next, ContainerInput.PICKUP);
 						pagesSeen++;
@@ -155,7 +187,7 @@ public class AutoSellModule extends Module {
 			}
 			case CONFIRM -> {
 				if (clickCooldown > 0) return;
-				int btn = findButton(gm, size, confirmText.get());
+				int btn = OrdersUtil.findButton(gm, size, confirmText.get());
 				if (btn >= 0) click(mc, gm.containerId, btn, ContainerInput.PICKUP);
 				state = State.FINISH;
 				clickCooldown = delay * 3;
@@ -170,6 +202,7 @@ public class AutoSellModule extends Module {
 	private void startCycle(Minecraft mc) {
 		String cmd = command.get().trim().replaceFirst("^/", "");
 		if (cmd.isEmpty()) return;
+		if (!ModuleManager.acquire(this)) return; // another module is using /orders
 		mc.player.connection.sendCommand(cmd);
 		active = true;
 		state = State.LIST;
@@ -183,6 +216,7 @@ public class AutoSellModule extends Module {
 		active = false;
 		state = State.LIST;
 		idleCooldown = idle;
+		ModuleManager.release(this);
 	}
 
 	private void abort(Minecraft mc) {
@@ -192,23 +226,11 @@ public class AutoSellModule extends Module {
 		active = false;
 		state = State.LIST;
 		idleCooldown = Math.max(20, cycleDelay.asInt());
+		ModuleManager.release(this);
 	}
 
 	private void click(Minecraft mc, int containerId, int slot, ContainerInput type) {
 		mc.gameMode.handleContainerInput(containerId, slot, 0, type, mc.player);
-	}
-
-	private int findButton(ChestMenu gm, int size, String text) {
-		String needle = text.trim().toLowerCase();
-		if (needle.isEmpty()) return -1;
-		for (int i = 0; i < size; i++) {
-			ItemStack st = gm.slots.get(i).getItem();
-			if (st.isEmpty()) continue;
-			for (String line : textLines(st)) {
-				if (line.toLowerCase().contains(needle)) return i;
-			}
-		}
-		return -1;
 	}
 
 	private boolean hasSellable(Minecraft mc) {
@@ -229,34 +251,6 @@ public class AutoSellModule extends Module {
 			if (st.is(item)) n += st.getCount();
 		}
 		return n;
-	}
-
-	/** Lore lines first, then the display name. */
-	private static List<String> textLines(ItemStack st) {
-		List<String> out = new ArrayList<>();
-		ItemLore lore = st.get(DataComponents.LORE);
-		if (lore != null) {
-			for (Component c : lore.lines()) out.add(c.getString());
-		}
-		out.add(st.getHoverName().getString());
-		return out;
-	}
-
-	private void dump(Minecraft mc, ChestMenu gm, String title) {
-		say(mc, "\u00a7e[AutoSell] Menu \"" + title + "\" (id " + gm.containerId + ")");
-		int size = gm.getRowCount() * 9;
-		for (int i = 0; i < size; i++) {
-			ItemStack st = gm.slots.get(i).getItem();
-			if (st.isEmpty()) continue;
-			String line = "[" + i + "] " + BuiltInRegistries.ITEM.getKey(st.getItem()).getPath() + " | "
-					+ String.join(" | ", textLines(st));
-			say(mc, "\u00a77" + line);
-		}
-	}
-
-	private static void say(Minecraft mc, String msg) {
-		if (mc.player != null) mc.player.sendSystemMessage(Component.literal(msg));
-		System.out.println(msg.replaceAll("\u00a7.", ""));
 	}
 
 	@Override

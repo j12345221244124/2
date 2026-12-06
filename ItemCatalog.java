@@ -51,6 +51,19 @@ public final class ItemCatalog {
 		return byId.get(id);
 	}
 
+	/** False for items nobody can sell or order (command blocks, spawn eggs, barriers...). Keeps "search everything" shorter. */
+	public static boolean isOrderable(Item item) {
+		String p = BuiltInRegistries.ITEM.getKey(item).getPath();
+		if (p.endsWith("_spawn_egg") || p.startsWith("test_") || p.startsWith("structure_")) return false;
+		return switch (p) {
+			case "light", "barrier", "bedrock", "debug_stick", "jigsaw", "knowledge_book", "spawner",
+					"trial_spawner", "end_portal_frame", "reinforced_deepslate", "petrified_oak_slab",
+					"command_block", "chain_command_block", "repeating_command_block", "command_block_minecart",
+					"farmland", "budding_amethyst" -> false;
+			default -> true;
+		};
+	}
+
 	/** Lower-case words of the text, without filler words like "of" and "the". */
 	public static List<String> tokens(String text) {
 		List<String> out = new ArrayList<>();

@@ -32,10 +32,9 @@ import net.minecraft.world.item.ItemStack;
 /**
  * Order Prices. It never fills anything, it only reads prices.
  *
- * Per-item mode (default, when you picked items): for every picked item it runs the search command
- * (/order {item}), reads the first pages of results and keeps that item's highest orders.
- *
- * Full mode (no items picked, or "Scan everything" on): opens /orders and reads it page by page.
+ * It searches the orders of each item one at a time (/order <name>), reads the results, keeps only
+ * orders of exactly that item and remembers the highest ones. It searches the items you picked,
+ * or every item in the game if "Search every item" is on.
  */
 public class OrderScannerModule extends Module implements ItemSelection {
 	/** Items to check -> highlight price (rows at or above it are highlighted in the viewer). */
@@ -51,25 +50,24 @@ public class OrderScannerModule extends Module implements ItemSelection {
 	public final ActionSetting scanNow = new ActionSetting("Scan", "Scan now", parent -> requestScan(parent));
 	public final ActionSetting pick = new ActionSetting("Items to check", "Select items...",
 			parent -> Minecraft.getInstance().gui.setScreen(new ItemPickerScreen(parent, this)));
-	public final TextSetting itemCommand = new TextSetting("Search command ({item} = item name)", "order {item}");
+	public final BoolSetting scanAll = new BoolSetting("Search every item in the game", false);
+	public final TextSetting itemCommand = new TextSetting("Search command", "order {name}");
+	public final TextSetting fallbackCommand = new TextSetting("Retry with (picked items only)", "order {item}");
 	public final NumSetting keepTop = new NumSetting("Highest orders kept per item", 5, 1);
-	public final NumSetting itemPages = new NumSetting("Pages read per item", 2, 1);
-	public final BoolSetting scanAll = new BoolSetting("Scan everything page by page", false);
-	public final NumSetting interval = new NumSetting("Auto-scan every (seconds, 0 = off)", 120, 0);
-	public final NumSetting maxPages = new NumSetting("Pages to scan (full mode)", 5, 1);
+	public final NumSetting itemPages = new NumSetting("Pages read per item", 3, 1);
+	public final NumSetting gap = new NumSetting("Delay between searches (ticks)", 10, 4);
+	public final NumSetting interval = new NumSetting("Auto-scan every (seconds, 0 = off)", 300, 0);
 	public final NumSetting clickDelay = new NumSetting("Click delay (ticks)", 4, 1);
-	public final TextSetting command = new TextSetting("Orders command (full mode)", "orders");
-	public final TextSetting listTitle = new TextSetting("Orders menu title contains (full mode)", "order");
 	public final TextSetting nextText = new TextSetting("Next-page button contains", "next");
 	public final BoolSetting debug = new BoolSetting("Debug: dump menus to chat", false);
 
 	private boolean requested;
-	private boolean perItem;
 	private boolean awaitingNext;
+	private boolean retrying;
+	/** 0 = first search command, 1 = the retry command. */
+	private int variant;
 	/** Screen to go back to when a manually requested scan is done (the menu or the viewer). */
 	private Screen returnScreen;
-	/** Title of the last menu that did not look like the orders list (for diagnostics). */
-	private String seenTitle;
 	private long nextScanAt;
 	private int cycleTicks, totalTicks, maxTotal, clickCooldown, idleCooldown, pagesRead, waitTicks;
 	private int queueTotal, failMessages, lastDumpSync = -1;
@@ -80,19 +78,18 @@ public class OrderScannerModule extends Module implements ItemSelection {
 	private List<OrderEntry> itemBuf = new ArrayList<>();
 
 	public OrderScannerModule() {
-		super("Order Prices", "Looks up the orders of the items you pick and shows their prices, with the average of the highest ones.");
+		super("Order Prices", "Searches the orders of each item you pick (or every item) and shows the highest prices, with the average of the top ones.");
 		settings.add(view);
 		settings.add(scanNow);
 		settings.add(pick);
+		settings.add(scanAll);
 		settings.add(itemCommand);
+		settings.add(fallbackCommand);
 		settings.add(keepTop);
 		settings.add(itemPages);
-		settings.add(scanAll);
+		settings.add(gap);
 		settings.add(interval);
-		settings.add(maxPages);
 		settings.add(clickDelay);
-		settings.add(command);
-		settings.add(listTitle);
 		settings.add(nextText);
 		settings.add(debug);
 	}
@@ -127,16 +124,15 @@ public class OrderScannerModule extends Module implements ItemSelection {
 	@Override
 	public String status() {
 		if (scanning) {
-			if (perItem && current != null) {
-				return "Scanning " + ItemCatalog.name(current) + " (" + (queueTotal - queue.size()) + "/" + queueTotal + ")";
-			}
-			return "Scanning /orders... page " + Math.max(1, pagesRead);
+			if (current == null) return "Scanning...";
+			return "Searching " + ItemCatalog.name(current) + " (" + (queueTotal - queue.size()) + "/" + queueTotal + ")";
 		}
 		if (requested) return "Scan starting...";
 		if (lastScan > 0) {
 			return "Last scan " + OrdersUtil.ago(System.currentTimeMillis() - lastScan) + ": "
 					+ results.size() + " orders";
 		}
+		if (!scanAll.get() && items.isEmpty()) return "Pick items to check, or turn on \"Search every item\"";
 		return "No scan yet";
 	}
 
@@ -179,7 +175,8 @@ public class OrderScannerModule extends Module implements ItemSelection {
 		if (!scanning) {
 			// A requested scan may start from any screen except a chest menu; an automatic one needs no screen.
 			boolean manualOk = requested && !(screen instanceof AbstractContainerScreen<?>);
-			boolean autoOk = interval.get() > 0 && System.currentTimeMillis() >= nextScanAt && screen == null;
+			boolean autoOk = interval.get() > 0 && System.currentTimeMillis() >= nextScanAt && screen == null
+					&& (scanAll.get() || !items.isEmpty());
 			if (idleCooldown <= 0 && (manualOk || autoOk)) start(mc);
 			return;
 		}
@@ -189,18 +186,24 @@ public class OrderScannerModule extends Module implements ItemSelection {
 			return;
 		}
 
-		// Between two items: make sure the menu is closed, then search the next item.
+		// Between two searches: make sure the menu is closed first.
 		if (awaitingNext) {
 			if (container) {
 				mc.player.closeContainer();
 				return;
 			}
 			if (clickCooldown > 0) return;
-			startNext(mc);
+			if (retrying) {
+				retrying = false;
+				awaitingNext = false;
+				sendCurrent(mc);
+			} else {
+				startNext(mc);
+			}
 			return;
 		}
 
-		if (++cycleTicks > (perItem ? 300 : 600)) {
+		if (++cycleTicks > 300) {
 			itemFailed(mc);
 			return;
 		}
@@ -213,10 +216,6 @@ public class OrderScannerModule extends Module implements ItemSelection {
 
 		ChestMenu gm = (ChestMenu) menu;
 		String title = screen.getTitle().getString();
-		if (!perItem && !title.toLowerCase().contains(listTitle.get().toLowerCase())) {
-			seenTitle = title;
-			return;
-		}
 		if (debug.get() && gm.containerId != lastDumpSync) {
 			lastDumpSync = gm.containerId;
 			OrdersUtil.dump(mc, gm, title);
@@ -244,25 +243,16 @@ public class OrderScannerModule extends Module implements ItemSelection {
 		waitTicks = 0;
 		pagesRead++;
 
-		boolean all = scanAll.get() || items.isEmpty();
+		// Only orders of exactly the item we searched for.
 		for (int i = 0; i < size; i++) {
 			ItemStack st = gm.slots.get(i).getItem();
-			if (st.isEmpty()) continue;
-			if (perItem) {
-				if (st.getItem() != current) continue;
-			} else {
-				Identifier id = BuiltInRegistries.ITEM.getKey(st.getItem());
-				if (!all && !items.containsKey(id)) continue;
-			}
+			if (st.isEmpty() || st.getItem() != current) continue;
 			OptionalDouble price = PriceParser.findPrice(OrdersUtil.textLines(st));
 			if (price.isEmpty()) continue;
-			OrderEntry entry = new OrderEntry(st.getItem(), st.getHoverName().getString(), price.getAsDouble(), pagesRead, i);
-			if (perItem) itemBuf.add(entry);
-			else building.add(entry);
+			itemBuf.add(new OrderEntry(st.getItem(), st.getHoverName().getString(), price.getAsDouble(), pagesRead, i));
 		}
 
-		int pageLimit = perItem ? itemPages.asInt() : maxPages.asInt();
-		if (pagesRead < pageLimit) {
+		if (pagesRead < itemPages.asInt()) {
 			int next = OrdersUtil.findButton(gm, size, nextText.get());
 			if (next >= 0) {
 				mc.gameMode.handleContainerInput(gm.containerId, next, 0, ContainerInput.PICKUP, mc.player);
@@ -274,42 +264,43 @@ public class OrderScannerModule extends Module implements ItemSelection {
 	}
 
 	private void start(Minecraft mc) {
-		if (!ModuleManager.acquire(this)) return; // another module is using /orders
-
 		queue.clear();
-		perItem = false;
-		if (!scanAll.get() && !items.isEmpty()) {
+		if (scanAll.get()) {
+			for (Item it : ItemCatalog.all()) {
+				if (ItemCatalog.isOrderable(it)) queue.add(it);
+			}
+		} else {
 			for (Identifier id : items.keySet()) {
 				Item it = ItemCatalog.byId(id);
 				if (it != null) queue.add(it);
 			}
-			perItem = !queue.isEmpty();
 		}
-		queueTotal = queue.size();
+		if (queue.isEmpty()) {
+			requested = false;
+			OrdersUtil.say(mc, "§e[DonutUtils] Nothing to search. Pick items in the Order Prices settings, "
+					+ "or turn on \"Search every item in the game\".");
+			Screen back = returnScreen;
+			returnScreen = null;
+			if (back != null) mc.gui.setScreen(back);
+			idleCooldown = 40;
+			return;
+		}
+		if (!ModuleManager.acquire(this)) return; // another module is using the orders menu
 
+		queueTotal = queue.size();
 		scanning = true;
 		requested = false;
 		awaitingNext = false;
+		retrying = false;
 		failMessages = 0;
 		totalTicks = 0;
-		maxTotal = perItem ? queueTotal * 400 + 200 : 700;
+		maxTotal = queueTotal * 700 + 200;
 		building = new ArrayList<>();
 		itemBuf = new ArrayList<>();
-
-		if (perItem) {
-			startNext(mc);
-			return;
-		}
-		String cmd = command.get().trim().replaceFirst("^/", "");
-		if (cmd.isEmpty()) {
-			abort(mc);
-			return;
-		}
-		mc.player.connection.sendCommand(cmd);
-		resetPage();
+		startNext(mc);
 	}
 
-	/** Runs the search for the next item in the queue. */
+	/** Searches the next item in the queue. */
 	private void startNext(Minecraft mc) {
 		awaitingNext = false;
 		if (queue.isEmpty()) {
@@ -317,36 +308,49 @@ public class OrderScannerModule extends Module implements ItemSelection {
 			return;
 		}
 		current = queue.remove(0);
-		String id = BuiltInRegistries.ITEM.getKey(current).getPath();
-		String cmd = itemCommand.get()
+		variant = 0;
+		sendCurrent(mc);
+	}
+
+	/** The search command for the current item, using the first or the retry template. */
+	private String commandFor(Item item, int which) {
+		String template = which == 0 ? itemCommand.get() : fallbackCommand.get();
+		String id = BuiltInRegistries.ITEM.getKey(item).getPath();
+		return template
 				.replace("{item}", id.replace('_', ' '))
 				.replace("{id}", id)
-				.replace("{name}", ItemCatalog.name(current))
+				.replace("{name}", ItemCatalog.name(item))
 				.trim().replaceFirst("^/", "");
+	}
+
+	private void sendCurrent(Minecraft mc) {
+		String cmd = commandFor(current, variant);
 		if (cmd.isEmpty()) {
 			abort(mc);
 			return;
 		}
 		itemBuf = new ArrayList<>();
 		mc.player.connection.sendCommand(cmd);
-		resetPage();
-	}
-
-	private void resetPage() {
 		cycleTicks = 0;
 		pagesRead = 0;
 		waitTicks = 0;
 		lastSig = null;
-		seenTitle = null;
 		clickCooldown = 10;
 	}
 
-	/** Called when the pages of the current item (or of the full scan) have been read. */
+	/** Called when the pages of the current item's search have been read. */
 	private void donePages(Minecraft mc) {
-		if (!perItem) {
-			finish(mc);
+		// Nothing found with the first spelling: for picked items, try the retry command once.
+		if (itemBuf.isEmpty() && variant == 0 && !scanAll.get() && !fallbackCommand.get().isBlank()
+				&& !commandFor(current, 1).equals(commandFor(current, 0))) {
+			variant = 1;
+			retrying = true;
+			awaitingNext = true;
+			clickCooldown = Math.max(4, gap.asInt());
+			if (mc.player != null) mc.player.closeContainer();
 			return;
 		}
+
 		// Keep only the highest orders of this item.
 		itemBuf.sort(Comparator.comparingDouble((OrderEntry e) -> e.price()).reversed());
 		int n = Math.min(keepTop.asInt(), itemBuf.size());
@@ -359,19 +363,14 @@ public class OrderScannerModule extends Module implements ItemSelection {
 		}
 		if (mc.player != null) mc.player.closeContainer();
 		awaitingNext = true;
-		clickCooldown = 8;
+		clickCooldown = Math.max(4, gap.asInt());
 	}
 
-	/** The menu for the current item never showed up. Skip it (per-item) or give up (full scan). */
+	/** No menu opened for the current search. Tell the player once, then move on. */
 	private void itemFailed(Minecraft mc) {
-		if (!perItem) {
-			abort(mc);
-			return;
-		}
 		if (pagesRead == 0 && failMessages++ == 0) {
-			OrdersUtil.say(mc, "§e[DonutUtils] No menu opened for \"" + ItemCatalog.name(current)
-					+ "\". Check the \"Search command\" setting (it ran: "
-					+ itemCommand.get().replace("{item}", BuiltInRegistries.ITEM.getKey(current).getPath().replace('_', ' ')) + ").");
+			OrdersUtil.say(mc, "§e[DonutUtils] No menu opened after \"/" + commandFor(current, variant)
+					+ "\". Check the \"Search command\" setting.");
 		}
 		donePages(mc);
 	}
@@ -389,16 +388,9 @@ public class OrderScannerModule extends Module implements ItemSelection {
 	}
 
 	private void abort(Minecraft mc) {
-		if (mc != null && mc.player != null && scanning && !perItem && pagesRead == 0) {
-			if (seenTitle != null) {
-				OrdersUtil.say(mc, "§e[DonutUtils] The menu title was \"" + seenTitle + "\", which doesn't contain \""
-						+ listTitle.get() + "\". Change \"Orders menu title contains\" in the Order Prices settings.");
-			} else {
-				OrdersUtil.say(mc, "§e[DonutUtils] The orders menu never opened. Check the \"Orders command\" setting.");
-			}
-		}
 		close(mc);
 		building = new ArrayList<>();
+		itemBuf = new ArrayList<>();
 		scheduleNext();
 	}
 
@@ -409,6 +401,7 @@ public class OrderScannerModule extends Module implements ItemSelection {
 		scanning = false;
 		requested = false;
 		awaitingNext = false;
+		retrying = false;
 		queue.clear();
 		current = null;
 		idleCooldown = 20;

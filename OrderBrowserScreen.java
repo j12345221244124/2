@@ -2,6 +2,7 @@ package com.donututils.gui;
 
 import com.donututils.module.OrderEntry;
 import com.donututils.module.OrderScannerModule;
+import com.donututils.util.ItemCatalog;
 import com.donututils.util.OrdersUtil;
 import com.donututils.util.PriceParser;
 import java.util.ArrayList;
@@ -19,7 +20,11 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.item.Item;
 
-/** Browse the prices found by the Order Prices module: sort, filter, group by item. */
+/**
+ * Browse the prices found by the Order Prices module.
+ * "Per item" view: one line per item with its order count, best price and the average of its 5 highest orders.
+ * "All orders" view: every single order.
+ */
 public class OrderBrowserScreen extends Screen {
 	private enum Sort {
 		HIGH("Highest price"), LOW("Lowest price"), NAME("Item name");
@@ -40,19 +45,27 @@ public class OrderBrowserScreen extends Screen {
 	private static final class Row {
 		final Item item;
 		final String name;
-		double price;
-		int count;
+		double best;   // highest price of this item
+		double avg5;   // average of the (up to) 5 highest prices
+		int count;     // number of orders (0 = none found)
 		int page;
 		int slot;
 		boolean hot;
+		boolean exact;
 
-		Row(Item item, String name, double price, int count, int page, int slot) {
+		Row(Item item, String name, double best, double avg5, int count, int page, int slot) {
 			this.item = item;
 			this.name = name;
-			this.price = price;
+			this.best = best;
+			this.avg5 = avg5;
 			this.count = count;
 			this.page = page;
 			this.slot = slot;
+		}
+
+		/** The number rows are sorted and highlighted by. */
+		double metric(boolean grouped) {
+			return grouped ? avg5 : best;
 		}
 	}
 
@@ -62,7 +75,7 @@ public class OrderBrowserScreen extends Screen {
 
 	// Remembered between openings.
 	private static Sort sort = Sort.HIGH;
-	private static boolean grouped = false;
+	private static boolean grouped = true;
 	private static boolean watchOnly = false;
 	private static String lastSearch = "";
 	private static String lastMin = "";
@@ -107,7 +120,8 @@ public class OrderBrowserScreen extends Screen {
 		addRenderableWidget(minBox);
 
 		btns.clear();
-		Ui.Btn scan = new Ui.Btn(() -> module.scanning ? "Scanning..." : "Scan now", true, module::requestScan);
+		Ui.Btn scan = new Ui.Btn(() -> module.scanning ? "Scanning..." : "Scan now", true,
+				() -> module.requestScan(this));
 		scan.enabled = () -> !module.scanning;
 		scan.w = font.width("Scanning...") + 22;
 		Ui.Btn sortB = new Ui.Btn(() -> "Sort: " + sort.label, false, () -> {
@@ -115,12 +129,12 @@ public class OrderBrowserScreen extends Screen {
 			rebuild();
 		});
 		sortB.w = font.width("Sort: Highest price") + 18;
-		Ui.Btn viewB = new Ui.Btn(() -> "View: " + (grouped ? "Best per item" : "All orders"), false, () -> {
+		Ui.Btn viewB = new Ui.Btn(() -> "View: " + (grouped ? "Per item" : "All orders"), false, () -> {
 			grouped = !grouped;
 			scroll = 0;
 			rebuild();
 		});
-		viewB.w = font.width("View: Best per item") + 18;
+		viewB.w = font.width("View: All orders") + 18;
 		Ui.Btn watchB = new Ui.Btn(() -> "Watchlist only: " + (watchOnly ? "ON" : "OFF"), false, () -> {
 			watchOnly = !watchOnly;
 			scroll = 0;
@@ -153,63 +167,88 @@ public class OrderBrowserScreen extends Screen {
 		rows.clear();
 		seen = module.results;
 
-		String q = search.getValue().toLowerCase().trim();
+		String q = search.getValue().trim();
 		Double minD = PriceParser.parseInput(minBox.getValue());
 		double min = minD == null ? 0 : minD;
 		boolean useWatch = watchOnly && !module.items.isEmpty();
 
-		Map<Item, Row> best = new LinkedHashMap<>();
+		Map<Item, List<OrderEntry>> groups = new LinkedHashMap<>();
 		for (OrderEntry e : seen) {
-			Identifier id = BuiltInRegistries.ITEM.getKey(e.item());
+			Item item = e.item();
+			Identifier id = BuiltInRegistries.ITEM.getKey(item);
 			if (e.price() < min) continue;
-			if (!q.isEmpty() && !e.name().toLowerCase().contains(q) && !id.getPath().contains(q)) continue;
+			if (!ItemCatalog.matches(q, ItemCatalog.name(item), id.getPath())) continue;
 			if (useWatch && !module.items.containsKey(id)) continue;
 			if (grouped) {
-				Row r = best.get(e.item());
-				if (r == null) {
-					best.put(e.item(), new Row(e.item(), e.name(), e.price(), 1, e.page(), e.slot()));
-				} else {
-					r.count++;
-					if (e.price() > r.price) {
-						r.price = e.price();
-						r.page = e.page();
-						r.slot = e.slot();
-					}
-				}
+				groups.computeIfAbsent(item, k -> new ArrayList<>()).add(e);
 			} else {
-				rows.add(new Row(e.item(), e.name(), e.price(), 1, e.page(), e.slot()));
+				rows.add(new Row(item, ItemCatalog.name(item), e.price(), e.price(), 1, e.page(), e.slot()));
 			}
 		}
-		if (grouped) rows.addAll(best.values());
+
+		if (grouped) {
+			for (Map.Entry<Item, List<OrderEntry>> g : groups.entrySet()) {
+				List<OrderEntry> list = new ArrayList<>(g.getValue());
+				list.sort(Comparator.comparingDouble((OrderEntry o) -> o.price()).reversed());
+				int n = Math.min(5, list.size());
+				double sum = 0;
+				for (int i = 0; i < n; i++) sum += list.get(i).price();
+				OrderEntry top = list.get(0);
+				rows.add(new Row(g.getKey(), ItemCatalog.name(g.getKey()), top.price(), sum / n,
+						list.size(), top.page(), top.slot()));
+			}
+			// Watchlist items that had no orders show up too, at the bottom.
+			if (useWatch && min <= 0) {
+				for (Identifier id : module.items.keySet()) {
+					Item item = ItemCatalog.byId(id);
+					if (item == null || groups.containsKey(item)) continue;
+					if (!ItemCatalog.matches(q, ItemCatalog.name(item), id.getPath())) continue;
+					rows.add(new Row(item, ItemCatalog.name(item), 0, 0, 0, 0, 0));
+				}
+			}
+		}
 
 		for (Row r : rows) {
 			Double th = module.items.get(BuiltInRegistries.ITEM.getKey(r.item));
-			r.hot = th != null && r.price >= th;
+			r.hot = r.count > 0 && th != null && r.metric(grouped) >= th;
+			r.exact = !q.isEmpty() && ItemCatalog.exact(q, r.name);
 		}
 
-		switch (sort) {
-			case HIGH -> rows.sort(Comparator.comparingDouble((Row r) -> r.price).reversed());
-			case LOW -> rows.sort(Comparator.comparingDouble((Row r) -> r.price));
-			case NAME -> rows.sort(Comparator.comparing((Row r) -> r.name.toLowerCase())
-					.thenComparing(Comparator.comparingDouble((Row r) -> r.price).reversed()));
-		}
+		Comparator<Row> main = switch (sort) {
+			case HIGH -> Comparator.comparingDouble((Row r) -> r.metric(grouped)).reversed();
+			case LOW -> Comparator.comparingDouble((Row r) -> r.metric(grouped));
+			case NAME -> Comparator.comparing((Row r) -> r.name.toLowerCase());
+		};
+		// Items with no orders go last, an exact name match goes first, then the chosen sort.
+		Comparator<Row> cmp = Comparator.comparingInt((Row r) -> r.count == 0 ? 1 : 0);
+		if (!q.isEmpty()) cmp = cmp.thenComparingInt((Row r) -> r.exact ? 0 : 1);
+		rows.sort(cmp.thenComparing(main));
 
-		if (rows.isEmpty()) {
-			summary = "";
-		} else {
-			double hi = Double.NEGATIVE_INFINITY;
-			double lo = Double.POSITIVE_INFINITY;
-			double sum = 0;
-			for (Row r : rows) {
-				hi = Math.max(hi, r.price);
-				lo = Math.min(lo, r.price);
-				sum += r.price;
-			}
-			summary = rows.size() + " shown of " + seen.size() + "     highest $" + OrdersUtil.money(hi)
-					+ "     lowest $" + OrdersUtil.money(lo) + "     average $" + OrdersUtil.money(sum / rows.size());
-		}
+		summary = buildSummary();
 		int maxScroll = Math.max(0, rows.size() - rowsVisible);
 		scroll = Math.max(0, Math.min(maxScroll, scroll));
+	}
+
+	private String buildSummary() {
+		int withOrders = 0;
+		int orders = 0;
+		double hi = Double.NEGATIVE_INFINITY;
+		double lo = Double.POSITIVE_INFINITY;
+		for (Row r : rows) {
+			if (r.count == 0) continue;
+			withOrders++;
+			orders += r.count;
+			hi = Math.max(hi, r.metric(grouped));
+			lo = Math.min(lo, r.metric(grouped));
+		}
+		if (withOrders == 0) return "";
+		String what = grouped ? "avg" : "price";
+		if (grouped) {
+			return withOrders + " items     " + orders + " orders     highest " + what + " $" + OrdersUtil.money(hi)
+					+ "     lowest " + what + " $" + OrdersUtil.money(lo);
+		}
+		return orders + " orders shown of " + seen.size() + "     highest $" + OrdersUtil.money(hi)
+				+ "     lowest $" + OrdersUtil.money(lo);
 	}
 
 	// ---------------------------------------------------------------- drawing
@@ -221,7 +260,9 @@ public class OrderBrowserScreen extends Screen {
 
 		Ui.text(g, font, "Order prices", LEFT, 10, Ui.ACCENT);
 		String status = module.status();
-		if (status != null) Ui.textRight(g, font, status, width - LEFT, 10, module.scanning ? Ui.GOLD : Ui.MUTED);
+		if (status != null) {
+			Ui.textRight(g, font, status, width - LEFT, 10, module.scanning ? Ui.GOLD : Ui.MUTED);
+		}
 
 		for (Ui.Btn b : btns) b.draw(g, font, mx, my);
 
@@ -232,11 +273,19 @@ public class OrderBrowserScreen extends Screen {
 		int iconX = cardX + 38;
 		int nameX = cardX + 62;
 		int priceRight = cardX + cardW - 16;
-		int midRight = cardX + cardW - 130;
+		int bestRight = priceRight - 120;
+		int ordersRight = bestRight - 110;
+		int locRight = cardX + cardW - 130;
 		Ui.text(g, font, "#", rankX, cardY + 6, Ui.MUTED);
 		Ui.text(g, font, "Item", nameX, cardY + 6, Ui.MUTED);
-		Ui.textRight(g, font, grouped ? "Orders" : "Location", midRight, cardY + 6, Ui.MUTED);
-		Ui.textRight(g, font, "Price each", priceRight, cardY + 6, Ui.MUTED);
+		if (grouped) {
+			Ui.textRight(g, font, "Orders", ordersRight, cardY + 6, Ui.MUTED);
+			Ui.textRight(g, font, "Best", bestRight, cardY + 6, Ui.MUTED);
+			Ui.textRight(g, font, "Avg of top 5", priceRight, cardY + 6, Ui.MUTED);
+		} else {
+			Ui.textRight(g, font, "Location", locRight, cardY + 6, Ui.MUTED);
+			Ui.textRight(g, font, "Price each", priceRight, cardY + 6, Ui.MUTED);
+		}
 
 		int top = cardY + HEAD_H;
 		Row hovered = null;
@@ -253,7 +302,7 @@ public class OrderBrowserScreen extends Screen {
 			}
 
 			int rankColor = Ui.MUTED;
-			if (sort == Sort.HIGH) {
+			if (sort == Sort.HIGH && r.count > 0) {
 				if (idx == 0) rankColor = Ui.GOLD;
 				else if (idx == 1) rankColor = Ui.SILVER;
 				else if (idx == 2) rankColor = Ui.BRONZE;
@@ -261,19 +310,37 @@ public class OrderBrowserScreen extends Screen {
 			Ui.text(g, font, String.valueOf(idx + 1), rankX, y + 7, rankColor);
 			g.item(r.item.getDefaultInstance(), iconX, y + 3);
 
-			String mid = grouped ? r.count + (r.count == 1 ? " order" : " orders") : "page " + r.page + ", slot " + r.slot;
-			int midW = font.width(mid);
-			Ui.text(g, font, Ui.trim(font, r.name, midRight - midW - nameX - 14), nameX, y + 7, Ui.TEXT);
-			Ui.textRight(g, font, mid, midRight, y + 7, Ui.MUTED);
-			Ui.textRight(g, font, "$" + OrdersUtil.money(r.price), priceRight, y + 7, r.hot ? Ui.GREEN : Ui.TEXT);
+			int nameMax = (grouped ? ordersRight - 40 : locRight - font.width("page 99, slot 99")) - nameX - 10;
+			Ui.text(g, font, Ui.trim(font, r.name, nameMax), nameX, y + 7, r.count == 0 ? Ui.MUTED : Ui.TEXT);
+
+			if (grouped) {
+				if (r.count == 0) {
+					Ui.textRight(g, font, "no orders", priceRight, y + 7, Ui.MUTED);
+				} else {
+					Ui.textRight(g, font, String.valueOf(r.count), ordersRight, y + 7, Ui.MUTED);
+					Ui.textRight(g, font, "$" + OrdersUtil.money(r.best), bestRight, y + 7, Ui.SOFT);
+					Ui.textRight(g, font, "$" + OrdersUtil.money(r.avg5), priceRight, y + 7, r.hot ? Ui.GREEN : Ui.TEXT);
+				}
+			} else {
+				Ui.textRight(g, font, "page " + r.page + ", slot " + r.slot, locRight, y + 7, Ui.MUTED);
+				Ui.textRight(g, font, "$" + OrdersUtil.money(r.best), priceRight, y + 7, r.hot ? Ui.GREEN : Ui.TEXT);
+			}
 		}
 
 		if (rows.isEmpty()) {
 			String line1;
 			String line2;
 			if (module.results.isEmpty()) {
-				line1 = module.scanning ? "Scanning /orders..." : "No order data yet";
-				line2 = module.scanning ? "Results appear here when the scan finishes" : "Press Scan now to read the orders";
+				if (module.scanning) {
+					line1 = "Scanning /orders...";
+					line2 = "Results appear here when the scan finishes";
+				} else if (module.lastScan > 0) {
+					line1 = "The scan finished but found no prices";
+					line2 = "Turn on Debug in the Order Prices settings and scan again to see the menu";
+				} else {
+					line1 = "No order data yet";
+					line2 = "Press Scan now to read the orders";
+				}
 			} else {
 				line1 = "No orders match your filters";
 				line2 = "Clear the search or lower the minimum price";
@@ -296,8 +363,15 @@ public class OrderBrowserScreen extends Screen {
 			Ui.textRight(g, font, "Green rows = at or above your highlight price", width - LEFT, height - 16, Ui.GREEN);
 		}
 
-		if (hovered != null) {
-			String tip = hovered.name + "  $" + OrdersUtil.money(hovered.price) + " each  (" + OrdersUtil.compact(hovered.price) + ")";
+		if (hovered != null && hovered.count > 0) {
+			String tip;
+			if (grouped) {
+				tip = hovered.name + ": " + hovered.count + " orders, best $" + OrdersUtil.money(hovered.best)
+						+ ", avg of top " + Math.min(5, hovered.count) + " $" + OrdersUtil.money(hovered.avg5)
+						+ " (" + OrdersUtil.compact(hovered.avg5) + ")";
+			} else {
+				tip = hovered.name + "  $" + OrdersUtil.money(hovered.best) + " each  (" + OrdersUtil.compact(hovered.best) + ")";
+			}
 			g.setTooltipForNextFrame(font, Component.literal(tip), mx, my);
 		}
 	}

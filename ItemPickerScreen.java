@@ -1,6 +1,7 @@
 package com.donututils.gui;
 
 import com.donututils.module.ItemSelection;
+import com.donututils.util.ItemCatalog;
 import com.donututils.util.OrdersUtil;
 import com.donututils.util.PriceParser;
 import java.util.ArrayList;
@@ -118,7 +119,7 @@ public class ItemPickerScreen extends Screen {
 		for (Item item : ALL) {
 			Identifier id = BuiltInRegistries.ITEM.getKey(item);
 			if (selectedOnly && !sel.selectedItems().containsKey(id)) continue;
-			if (!q.isEmpty() && !NAMES.get(item).toLowerCase().contains(q) && !id.getPath().contains(q)) continue;
+			if (!ItemCatalog.matches(q, NAMES.get(item), id.getPath())) continue;
 			filtered.add(item);
 		}
 		scrollRow = 0;

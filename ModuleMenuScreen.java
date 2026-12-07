@@ -164,7 +164,7 @@ public class ModuleMenuScreen extends Screen {
 			Ui.toggle(g, cx + CTRL_W - Ui.TOGGLE_W, rowY + 7, b.get());
 		} else if (s instanceof ActionSetting a) {
 			Ui.button(g, font, a.label(), cx, y, CTRL_W, 20, Ui.inside(mx, my, cx, y, CTRL_W, 20), true, true);
-		} else if (s.editable()) {
+		} else if (s.editable() || s.cyclable()) {
 			boolean hover = Ui.inside(mx, my, cx, y, CTRL_W, 20);
 			Ui.rect(g, cx, y, CTRL_W, 20, 0xFF10101A);
 			Ui.border(g, cx, y, CTRL_W, 20, hover ? Ui.ACCENT : Ui.BORDER);
@@ -226,6 +226,11 @@ public class ModuleMenuScreen extends Screen {
 			} else if (s instanceof ActionSetting a) {
 				if (Ui.inside(mx, my, cx, y, CTRL_W, 20)) {
 					a.run(this);
+					return true;
+				}
+			} else if (s.cyclable()) {
+				if (Ui.inside(mx, my, cx, y, CTRL_W, 20)) {
+					s.cycle();
 					return true;
 				}
 			} else if (s.editable()) {

@@ -13,7 +13,8 @@ public final class ModuleManager {
 
 	public static void init() {
 		MODULES.add(new AutoSellModule());
-		MODULES.add(new OrderScannerModule());
+		MODULES.add(new OrderScannerModule(false));
+		MODULES.add(new OrderScannerModule(true));
 		// Add future modules here.
 	}
 

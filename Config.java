@@ -32,8 +32,11 @@ public final class Config {
 		try {
 			JsonObject root = JsonParser.parseString(Files.readString(FILE)).getAsJsonObject();
 			for (Module m : ModuleManager.all()) {
-				if (root.has(m.name) && root.get(m.name).isJsonObject()) {
+				if (!root.has(m.name) || !root.get(m.name).isJsonObject()) continue;
+				try {
 					m.fromJson(root.getAsJsonObject(m.name));
+				} catch (Exception e) {
+					e.printStackTrace(); // one broken module must not wipe the others
 				}
 			}
 		} catch (Exception e) {

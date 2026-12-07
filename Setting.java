@@ -35,6 +35,13 @@ public abstract class Setting<T> {
 		return false;
 	}
 
+	/** True if clicking the value in the menu should switch to the next option. */
+	public boolean cyclable() {
+		return false;
+	}
+
+	public void cycle() {}
+
 	/** Applies text typed in the editor. Returns false if the text isn't valid. */
 	public boolean applyText(String s) {
 		return false;

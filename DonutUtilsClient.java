@@ -1,6 +1,7 @@
 package com.donututils;
 
 import com.donututils.gui.ModuleMenuScreen;
+import com.donututils.gui.ScanHud;
 import com.donututils.module.ModuleManager;
 import com.mojang.blaze3d.platform.InputConstants;
 import net.fabricmc.api.ClientModInitializer;
@@ -31,6 +32,8 @@ public class DonutUtilsClient implements ClientModInitializer {
 			}
 			ModuleManager.tick(mc);
 		});
+
+		ScanHud.register();
 
 		LOG.info("[DonutUtils] loaded - press Right Shift in a world to open the menu");
 	}

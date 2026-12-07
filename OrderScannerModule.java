@@ -65,6 +65,7 @@ public class OrderScannerModule extends Module implements ItemSelection {
 	public final BoolSetting scanAll = new BoolSetting("Search every item in the game", false);
 	public final ChoiceSetting scanCategory = new ChoiceSetting("Which items to search (all-items mode)",
 			ItemCategory.labels(), 0);
+	public final BoolSetting plainOnly = new BoolSetting("Only items without enchants", true);
 	public final TextSetting itemCommand;
 	public final TextSetting fallbackCommand;
 	public final NumSetting keepTop;
@@ -120,6 +121,7 @@ public class OrderScannerModule extends Module implements ItemSelection {
 		settings.add(pick);
 		settings.add(scanAll);
 		settings.add(scanCategory);
+		settings.add(plainOnly);
 		settings.add(itemCommand);
 		settings.add(fallbackCommand);
 		settings.add(keepTop);
@@ -289,6 +291,7 @@ public class OrderScannerModule extends Module implements ItemSelection {
 		for (int i = 0; i < size; i++) {
 			ItemStack st = gm.slots.get(i).getItem();
 			if (st.isEmpty() || st.getItem() != current) continue;
+			if (plainOnly.get() && st.isEnchanted()) continue; // skip enchanted items
 			List<String> lines = OrdersUtil.textLines(st);
 			OptionalDouble price = PriceParser.findPrice(lines);
 			if (price.isEmpty()) continue;

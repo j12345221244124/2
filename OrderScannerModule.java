@@ -63,7 +63,7 @@ public class OrderScannerModule extends Module implements ItemSelection {
 	public final ActionSetting pick = new ActionSetting("Items to check", "Select items...",
 			parent -> Minecraft.getInstance().gui.setScreen(new ItemPickerScreen(parent, this)));
 	public final BoolSetting scanAll = new BoolSetting("Search every item in the game", false);
-	public final ChoiceSetting scanCategory = new ChoiceSetting("Which items to search (all-items mode)",
+	public final ChoiceSetting scanCategory = new ChoiceSetting("Item group to search (overrides picked items)",
 			ItemCategory.labels(), 0);
 	public final BoolSetting plainOnly = new BoolSetting("Only items without enchants", true);
 	public final TextSetting itemCommand;
@@ -176,7 +176,7 @@ public class OrderScannerModule extends Module implements ItemSelection {
 			return "Last scan " + OrdersUtil.ago(System.currentTimeMillis() - lastScan) + ": "
 					+ results.size() + " orders";
 		}
-		if (!scanAll.get() && items.isEmpty()) return "Pick items to check, or turn on \"Search every item\"";
+		if (!searchesGroup() && items.isEmpty()) return "Pick items to check, or choose an item group";
 		return "No scan yet";
 	}
 
@@ -220,7 +220,7 @@ public class OrderScannerModule extends Module implements ItemSelection {
 			// A requested scan may start from any screen except a chest menu; an automatic one needs no screen.
 			boolean manualOk = requested && !(screen instanceof AbstractContainerScreen<?>);
 			boolean autoOk = interval.get() > 0 && System.currentTimeMillis() >= nextScanAt && screen == null
-					&& (scanAll.get() || !items.isEmpty());
+					&& (searchesGroup() || !items.isEmpty());
 			if (idleCooldown <= 0 && (manualOk || autoOk)) start(mc);
 			return;
 		}
@@ -312,6 +312,11 @@ public class OrderScannerModule extends Module implements ItemSelection {
 		donePages(mc);
 	}
 
+	/** True when the scan covers a whole group of items (everything, or only blocks / misc / farmable) instead of your picked list. */
+	private boolean searchesGroup() {
+		return scanAll.get() || ItemCategory.of(scanCategory.get()) != ItemCategory.ALL;
+	}
+
 	private static boolean perItem(List<String> lines) {
 		for (String l : lines) {
 			String low = l.toLowerCase();
@@ -322,9 +327,10 @@ public class OrderScannerModule extends Module implements ItemSelection {
 
 	private void start(Minecraft mc) {
 		queue.clear();
-		if (scanAll.get()) {
+		if (searchesGroup()) {
+			ItemCategory cat = ItemCategory.of(scanCategory.get());
 			for (Item it : ItemCatalog.all()) {
-				if (ItemCatalog.isOrderable(it)) queue.add(it);
+				if (ItemCatalog.isOrderable(it) && cat.accepts(it)) queue.add(it);
 			}
 		} else {
 			for (Identifier id : items.keySet()) {
@@ -399,7 +405,7 @@ public class OrderScannerModule extends Module implements ItemSelection {
 	/** Called when the pages of the current item's search have been read. */
 	private void donePages(Minecraft mc) {
 		// Nothing found with the first spelling: for picked items, try the retry command once.
-		if (itemBuf.isEmpty() && variant == 0 && !scanAll.get() && !fallbackCommand.get().isBlank()
+		if (itemBuf.isEmpty() && variant == 0 && !searchesGroup() && !fallbackCommand.get().isBlank()
 				&& !commandFor(current, 1).equals(commandFor(current, 0))) {
 			variant = 1;
 			retrying = true;
